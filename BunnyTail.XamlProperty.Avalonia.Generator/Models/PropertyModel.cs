@@ -1,5 +1,7 @@
 namespace BunnyTail.XamlProperty.Generator.Models;
 
+using BunnyTail.XamlProperty.Shared.Models;
+
 using Microsoft.CodeAnalysis;
 
 using SourceGenerateHelper;
@@ -24,6 +26,6 @@ internal sealed record PropertyModel(
     CoerceModel? Coerce,
     ValidateModel? Validate,
     // Generation
-    EquatableArray<string> Usings,
+    EquatableArray<UsingInfo> Usings,
     bool IsFallback,
-    bool SetValueNullable);
+    bool SetValueNullable) : IPropertyModel;

@@ -86,6 +86,22 @@ public sealed class RuntimeBehaviorTests
         });
     }
 
+    [Fact]
+    public void DefaultValueExpressionOfOtherValueTypeIsConverted()
+    {
+        XamlThread.Run(static () =>
+        {
+            // Arrange & Act
+            var element = new RuntimeNullableElement();
+
+            // Assert
+            Assert.Equal(1L, element.Count);
+            Assert.Equal(1d, element.Size);
+            Assert.Equal(DayOfWeek.Sunday, element.Day);
+            Assert.Equal(1L, RuntimeNullableElement.GetLevel(element));
+        });
+    }
+
     // ------------------------------------------------------------
     // Callback
     // ------------------------------------------------------------
@@ -154,6 +170,27 @@ internal sealed partial class RuntimeElement : DependencyObject
         OldValue = oldValue;
         NewValue = newValue;
     }
+}
+
+internal sealed partial class RuntimeNullableElement : DependencyObject
+{
+    private const int DefaultSize = 1;
+
+    [DependencyProperty(DefaultValueExpression = "1")]
+    public partial long? Count { get; set; }
+
+    [DependencyProperty(DefaultValueExpression = "DefaultSize")]
+    public partial double? Size { get; set; }
+
+    [DependencyProperty(DefaultValueExpression = "default", PropertyChanged = nameof(OnDayChanged))]
+    public partial DayOfWeek Day { get; set; }
+
+    public int ChangedCount { get; private set; }
+
+    [AttachedProperty(DefaultValueExpression = "1")]
+    public static partial long? GetLevel(DependencyObject obj);
+
+    private void OnDayChanged() => ChangedCount++;
 }
 
 internal static partial class RuntimeAttached

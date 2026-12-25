@@ -382,6 +382,127 @@ public sealed class DiagnosticTests
         Assert.Contains(diagnostics, static x => x.Id == "BTXP0205");
     }
 
+    [Fact]
+    public void Btxp0204AttachedCallbackNotFoundEmitsDiagnostic()
+    {
+        // Arrange
+        const string source =
+            """
+            using BunnyTail.XamlProperty;
+            using System.Windows;
+
+            namespace Test;
+
+            public static partial class Attached
+            {
+                [AttachedProperty(Coerce = "CoerceLevel", Validate = "ValidateLevel")]
+                public static partial double GetLevel(DependencyObject obj);
+            }
+            """;
+
+        // Act
+        var diagnostics = GeneratorTestHelper.GetDiagnostics(source);
+
+        // Assert
+        Assert.Equal(["BTXP0204", "BTXP0204"], diagnostics.Select(static x => x.Id));
+    }
+
+    [Fact]
+    public void Btxp0205AttachedInstanceCallbackEmitsDiagnostic()
+    {
+        // Arrange
+        const string source =
+            """
+            using BunnyTail.XamlProperty;
+            using System.Windows;
+
+            namespace Test;
+
+            public partial class Host
+            {
+                [AttachedProperty(Coerce = nameof(CoerceLevel), Validate = nameof(ValidateLevel))]
+                public static partial double GetLevel(DependencyObject obj);
+
+                private double CoerceLevel(double value) => value;
+
+                private bool ValidateLevel(double value) => true;
+            }
+            """;
+
+        // Act
+        var diagnostics = GeneratorTestHelper.GetDiagnostics(source);
+
+        // Assert
+        Assert.Equal(["BTXP0205", "BTXP0205"], diagnostics.Select(static x => x.Id));
+    }
+
+    [Fact]
+    public void Btxp0205AttachedInvalidCallbackSignatureEmitsDiagnostic()
+    {
+        // Arrange
+        const string source =
+            """
+            using BunnyTail.XamlProperty;
+            using System.Windows;
+
+            namespace Test;
+
+            public static partial class Attached
+            {
+                [AttachedProperty(Coerce = nameof(CoerceLevel), Validate = nameof(ValidateLevel))]
+                public static partial double GetLevel(DependencyObject obj);
+
+                [AttachedProperty(Coerce = nameof(CoerceCount))]
+                public static partial double GetCount(DependencyObject obj);
+
+                private static int CoerceLevel(int value) => value;
+
+                private static bool ValidateLevel(int value) => true;
+
+                private static object CoerceCount<T>(DependencyObject d, object baseValue) => baseValue;
+            }
+            """;
+
+        // Act
+        var diagnostics = GeneratorTestHelper.GetDiagnostics(source);
+
+        // Assert
+        Assert.Equal(["BTXP0205", "BTXP0205", "BTXP0205"], diagnostics.Select(static x => x.Id));
+    }
+
+    [Fact]
+    public void Btxp0205AttachedAmbiguousCallbackEmitsDiagnostic()
+    {
+        // Arrange
+        const string source =
+            """
+            using BunnyTail.XamlProperty;
+            using System.Windows;
+
+            namespace Test;
+
+            public static partial class Attached
+            {
+                [AttachedProperty(Coerce = nameof(CoerceLevel), Validate = nameof(ValidateLevel))]
+                public static partial double GetLevel(DependencyObject obj);
+
+                private static object CoerceLevel(DependencyObject d, object baseValue) => baseValue;
+
+                private static double CoerceLevel(double value) => value;
+
+                private static bool ValidateLevel(object value) => true;
+
+                private static bool ValidateLevel(double value) => true;
+            }
+            """;
+
+        // Act
+        var diagnostics = GeneratorTestHelper.GetDiagnostics(source);
+
+        // Assert
+        Assert.Equal(["BTXP0205", "BTXP0205"], diagnostics.Select(static x => x.Id));
+    }
+
     // ------------------------------------------------------------
     // Valid
     // ------------------------------------------------------------

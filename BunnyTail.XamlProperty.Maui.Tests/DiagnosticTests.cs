@@ -384,6 +384,135 @@ public sealed class DiagnosticTests
         Assert.Contains(diagnostics, static x => x.Id == "BTXP0205");
     }
 
+    [Fact]
+    public void Btxp0204AttachedCallbackNotFoundEmitsDiagnostic()
+    {
+        // Arrange
+        const string source =
+            """
+            using BunnyTail.XamlProperty;
+            using Microsoft.Maui.Controls;
+
+            namespace Test;
+
+            public static partial class Attached
+            {
+                [AttachedProperty(PropertyChanging = "OnLevelChanging", Coerce = "CoerceLevel", Validate = "ValidateLevel")]
+                public static partial double GetLevel(BindableObject obj);
+            }
+            """;
+
+        // Act
+        var diagnostics = GeneratorTestHelper.GetDiagnostics(source);
+
+        // Assert
+        Assert.Equal(["BTXP0204", "BTXP0204", "BTXP0204"], diagnostics.Select(static x => x.Id));
+    }
+
+    [Fact]
+    public void Btxp0205AttachedInstanceCallbackEmitsDiagnostic()
+    {
+        // Arrange
+        const string source =
+            """
+            using BunnyTail.XamlProperty;
+            using Microsoft.Maui.Controls;
+
+            namespace Test;
+
+            public partial class Host
+            {
+                [AttachedProperty(PropertyChanging = nameof(OnLevelChanging), Coerce = nameof(CoerceLevel), Validate = nameof(ValidateLevel))]
+                public static partial double GetLevel(BindableObject obj);
+
+                private void OnLevelChanging(double oldValue, double newValue)
+                {
+                }
+
+                private double CoerceLevel(double value) => value;
+
+                private bool ValidateLevel(double value) => true;
+            }
+            """;
+
+        // Act
+        var diagnostics = GeneratorTestHelper.GetDiagnostics(source);
+
+        // Assert
+        Assert.Equal(["BTXP0205", "BTXP0205", "BTXP0205"], diagnostics.Select(static x => x.Id));
+    }
+
+    [Fact]
+    public void Btxp0205AttachedInvalidCallbackSignatureEmitsDiagnostic()
+    {
+        // Arrange
+        const string source =
+            """
+            using BunnyTail.XamlProperty;
+            using Microsoft.Maui.Controls;
+
+            namespace Test;
+
+            public static partial class Attached
+            {
+                [AttachedProperty(PropertyChanging = nameof(OnLevelChanging), Coerce = nameof(CoerceLevel), Validate = nameof(ValidateLevel))]
+                public static partial double GetLevel(BindableObject obj);
+
+                [AttachedProperty(Coerce = nameof(CoerceCount))]
+                public static partial double GetCount(BindableObject obj);
+
+                private static void OnLevelChanging(BindableObject bindable, double oldValue, double newValue)
+                {
+                }
+
+                private static int CoerceLevel(int value) => value;
+
+                private static bool ValidateLevel(int value) => true;
+
+                private static object CoerceCount<T>(BindableObject bindable, object value) => value;
+            }
+            """;
+
+        // Act
+        var diagnostics = GeneratorTestHelper.GetDiagnostics(source);
+
+        // Assert
+        Assert.Equal(["BTXP0205", "BTXP0205", "BTXP0205", "BTXP0205"], diagnostics.Select(static x => x.Id));
+    }
+
+    [Fact]
+    public void Btxp0205AttachedAmbiguousCallbackEmitsDiagnostic()
+    {
+        // Arrange
+        const string source =
+            """
+            using BunnyTail.XamlProperty;
+            using Microsoft.Maui.Controls;
+
+            namespace Test;
+
+            public static partial class Attached
+            {
+                [AttachedProperty(Coerce = nameof(CoerceLevel), Validate = nameof(ValidateLevel))]
+                public static partial double GetLevel(BindableObject obj);
+
+                private static object CoerceLevel(BindableObject bindable, object value) => value;
+
+                private static double CoerceLevel(double value) => value;
+
+                private static bool ValidateLevel(BindableObject bindable, object value) => true;
+
+                private static bool ValidateLevel(double value) => true;
+            }
+            """;
+
+        // Act
+        var diagnostics = GeneratorTestHelper.GetDiagnostics(source);
+
+        // Assert
+        Assert.Equal(["BTXP0205", "BTXP0205"], diagnostics.Select(static x => x.Id));
+    }
+
     // ------------------------------------------------------------
     // Valid
     // ------------------------------------------------------------

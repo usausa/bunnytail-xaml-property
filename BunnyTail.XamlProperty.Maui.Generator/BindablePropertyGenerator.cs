@@ -2,10 +2,12 @@ namespace BunnyTail.XamlProperty.Generator;
 
 using System;
 using System.Collections.Generic;
-using System.Collections.Immutable;
 using System.Linq;
 
+using BunnyTail.XamlProperty.Generator.Helpers;
 using BunnyTail.XamlProperty.Generator.Models;
+using BunnyTail.XamlProperty.Shared.Helpers;
+using BunnyTail.XamlProperty.Shared.Models;
 
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -17,6 +19,8 @@ using SourceGenerateHelper;
 public sealed class BindablePropertyGenerator : IIncrementalGenerator
 {
     private const string AttributeLabel = "BindableProperty";
+
+    private const string HintNameExtension = ".g.cs";
 
     private const string AttachedAttributeName = "BunnyTail.XamlProperty.AttachedPropertyAttribute";
 
@@ -57,9 +61,6 @@ public sealed class BindablePropertyGenerator : IIncrementalGenerator
 
     private const string BindablePropertyTypeName = "global::Microsoft.Maui.Controls.BindableProperty";
 
-    private static readonly SymbolDisplayFormat TypeDisplayFormat = SymbolDisplayFormat.FullyQualifiedFormat
-        .WithMiscellaneousOptions(SymbolDisplayFormat.FullyQualifiedFormat.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
-
     // ------------------------------------------------------------
     // Initialize
     // ------------------------------------------------------------
@@ -72,72 +73,19 @@ public sealed class BindablePropertyGenerator : IIncrementalGenerator
             context.AddSource("BindablePropertyAttribute.g.cs", AttributeSource);
         });
 
-        var propertyProvider = context.SyntaxProvider
+        var resultProvider = context.SyntaxProvider
             .ForAttributeWithMetadataName(
                 AttributeName,
                 static (syntax, _) => IsPropertySyntax(syntax),
                 static (context, _) => GetPropertyModel(context))
-            .Collect();
+            .Collect()
+            .Select(static (properties, _) => TypeSourceHelper.Analyze(properties, HintNameExtension, Diagnostics.HintNameCollision, AttributeLabel));
 
-        var treeProvider = context.ForAttributeWithMetadataNameSyntaxTrees(
-            AttributeName,
-            static (syntax, _) => IsPropertySyntax(syntax));
+        context.ReportDiagnostics(resultProvider.SelectMany(static (result, _) => result.Diagnostics));
 
         context.RegisterSourceOutput(
-            propertyProvider.Combine(treeProvider),
-            static (context, provider) => ReportDiagnostics(context, provider.Left, provider.Right));
-
-        var typeProvider = propertyProvider.SelectMany(static (properties, _) => SelectTypeModel(properties));
-
-        context.RegisterImplementationSourceOutput(
-            typeProvider,
-            static (context, type) => Execute(context, type));
-    }
-
-    private static ImmutableArray<TypeModel> SelectTypeModel(ImmutableArray<Result<PropertyModel>> properties)
-    {
-        var collisions = new HashSet<string>(FindHintNameCollisions(properties).Select(static x => x.HintName), StringComparer.Ordinal);
-        return
-        [
-            .. properties
-                .SelectValue()
-                .Where(x => !collisions.Contains(MakeHintName(x.Namespace, x.ContainingTypes, x.ClassName)))
-                .GroupBy(static x => new { x.Namespace, x.ClassName, x.ContainingTypes })
-                .Select(static x => new TypeModel(
-                    x.Key.Namespace,
-                    x.Key.ClassName,
-                    x.Key.ContainingTypes,
-                    new EquatableArray<PropertyModel>(x)))
-        ];
-    }
-
-    private static string MakeHintName(string ns, EquatableArray<ContainingTypeModel> containingTypes, string className) =>
-        HintNameBuilder.Build(ns, [.. containingTypes.Select(static x => x.ClassName), className]);
-
-    private static string MakeDisplayName(string ns, EquatableArray<ContainingTypeModel> containingTypes, string className) =>
-        (String.IsNullOrEmpty(ns) ? string.Empty : ns + ".") + String.Join(".", containingTypes.Select(static x => x.ClassName).Append(className));
-
-    private static List<(string HintName, string Name, string Other)> FindHintNameCollisions(ImmutableArray<Result<PropertyModel>> properties)
-    {
-        var collisions = new List<(string HintName, string Name, string Other)>();
-        var firsts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var reported = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (hintName, displayName) in properties
-            .SelectValue()
-            .Select(static x => (HintName: MakeHintName(x.Namespace, x.ContainingTypes, x.ClassName), DisplayName: MakeDisplayName(x.Namespace, x.ContainingTypes, x.ClassName)))
-            .OrderBy(static x => x.HintName, StringComparer.Ordinal))
-        {
-            if (!firsts.TryGetValue(hintName, out var first))
-            {
-                firsts.Add(hintName, displayName);
-            }
-            else if ((first != displayName) && reported.Add(hintName))
-            {
-                collisions.Add((hintName, displayName, first));
-            }
-        }
-
-        return collisions;
+            resultProvider.SelectMany(static (result, _) => result.Value),
+            static (context, type) => TypeSourceHelper.Execute(context, type, "partial class", BuildProperty, BuildHelper));
     }
 
     // ------------------------------------------------------------
@@ -178,7 +126,7 @@ public sealed class BindablePropertyGenerator : IIncrementalGenerator
         }
 
         // Validate containing type
-        if (!IsExtendable(syntax, symbol.ContainingType))
+        if (!context.CanAddPartialDeclaration())
         {
             return Results.Error<PropertyModel>(new DiagnosticInfo(Diagnostics.ContainingTypeNotPartial, location, AttributeLabel, symbol.Name));
         }
@@ -256,11 +204,11 @@ public sealed class BindablePropertyGenerator : IIncrementalGenerator
         }
 
         // Default value
+        var valueType = symbol.Type.ToDisplayString(SymbolDisplayFormats.FullyQualifiedNullable);
         var defaultValueCount = (defaultValue.HasValue ? 1 : 0) +
                                 (String.IsNullOrEmpty(defaultValueExpression) ? 0 : 1) +
                                 (String.IsNullOrEmpty(defaultValueMember) ? 0 : 1);
         var defaultValueLiteral = default(string);
-        var usings = Array.Empty<string>();
         if (defaultValueCount > 1)
         {
             diagnostics.Add(new DiagnosticInfo(Diagnostics.DefaultValueConflict, location, AttributeLabel, symbol.Name));
@@ -277,9 +225,9 @@ public sealed class BindablePropertyGenerator : IIncrementalGenerator
         }
         else if (!String.IsNullOrEmpty(defaultValueMember))
         {
-            if (IsDefaultValueMember(context.SemanticModel.Compilation, containingType, defaultValueMember!, symbol.Type))
+            if (DefaultValueHelper.IsDefaultValueMember(context.SemanticModel.Compilation, containingType, defaultValueMember!, symbol.Type))
             {
-                defaultValueLiteral = defaultValueMember;
+                defaultValueLiteral = CSharpIdentifier.Escape(defaultValueMember!);
             }
             else
             {
@@ -288,16 +236,16 @@ public sealed class BindablePropertyGenerator : IIncrementalGenerator
         }
         else if (!String.IsNullOrEmpty(defaultValueExpression))
         {
-            if (IsDefaultValueExpression(context.SemanticModel, syntax.SpanStart, defaultValueExpression!, symbol.Type, out var castRequired))
-            {
-                defaultValueLiteral = castRequired ? "(" + symbol.Type.ToDisplayString(TypeDisplayFormat) + ")(" + defaultValueExpression + ")" : defaultValueExpression;
-                usings = CollectUsings(context.SemanticModel, syntax);
-            }
-            else
+            defaultValueLiteral = DefaultValueHelper.MakeObjectExpression(context.SemanticModel, syntax.SpanStart, defaultValueExpression!, symbol.Type, valueType);
+            if (defaultValueLiteral is null)
             {
                 diagnostics.Add(new DiagnosticInfo(Diagnostics.InvalidDefaultValue, location, AttributeLabel, symbol.Name));
             }
         }
+
+        var usings = String.IsNullOrEmpty(defaultValueExpression) && !DefaultValueHelper.ContainsMissingType(symbol.Type)
+            ? []
+            : UsingHelper.GetUsings(context.SemanticModel, syntax, !String.IsNullOrEmpty(defaultValueExpression));
 
         // Callback
         var propertyChanged = default(PropertyChangedModel);
@@ -331,7 +279,7 @@ public sealed class BindablePropertyGenerator : IIncrementalGenerator
         var coerce = default(CoerceModel);
         if (!String.IsNullOrEmpty(coerceName))
         {
-            var (model, error) = ResolveCoerce(context.SemanticModel, syntax.SpanStart, containingType, coerceName!, symbol.Type, location);
+            var (model, error) = CallbackHelper.ResolveCoerce(context.SemanticModel, syntax.SpanStart, containingType, coerceName!, symbol.Type, true, AttributeLabel, location);
             if (error is not null)
             {
                 diagnostics.Add(error);
@@ -345,7 +293,7 @@ public sealed class BindablePropertyGenerator : IIncrementalGenerator
         var validate = default(ValidateModel);
         if (!String.IsNullOrEmpty(validateName))
         {
-            var (model, error) = ResolveValidate(context.SemanticModel, syntax.SpanStart, containingType, validateName!, symbol.Type, location);
+            var (model, error) = CallbackHelper.ResolveValidate(context.SemanticModel, syntax.SpanStart, containingType, validateName!, symbol.Type, true, AttributeLabel, location);
             if (error is not null)
             {
                 diagnostics.Add(error);
@@ -357,21 +305,13 @@ public sealed class BindablePropertyGenerator : IIncrementalGenerator
         }
 
         // Model
-        var ns = String.IsNullOrEmpty(containingType.ContainingNamespace.Name)
-            ? string.Empty
-            : containingType.ContainingNamespace.ToDisplayString();
-
-        var containingTypes = containingType.GetContainingTypes()
-            .Select(static x => new ContainingTypeModel(x.GetClassName(), x.GetDeclarationKeyword()))
-            .ToArray();
-
         var fieldName = symbol.Name + "Property";
-        var valueType = symbol.Type.ToDisplayString(TypeDisplayFormat);
+        var getterName = GetPrefix + symbol.Name;
 
-        var fieldConflict = HasFieldConflict(
+        var fieldConflict = ContainingTypeHelper.HasFieldConflict(
             containingType,
             fieldName,
-            containingType.GetMembers(GetPrefix + symbol.Name).Where(static x => x.HasAttribute(AttachedAttributeName)),
+            containingType.GetMembers(getterName).Where(static x => x.HasAttribute(AttachedAttributeName)),
             syntax);
         if (fieldConflict)
         {
@@ -379,15 +319,15 @@ public sealed class BindablePropertyGenerator : IIncrementalGenerator
         }
 
         var propertyModel = new PropertyModel(
-            ns,
-            containingType.GetClassName(),
-            new EquatableArray<ContainingTypeModel>(containingTypes),
+            ContainingTypeHelper.GetNamespace(containingType),
+            containingType.GetDeclarationName(),
+            ContainingTypeHelper.GetContainingTypeModels(containingType),
             symbol.DeclaredAccessibility,
             symbol.GetImplementationSignature(syntax),
             symbol.Name,
-            HidesBaseMember(context.SemanticModel.Compilation, containingType, fieldName, symbol.Name),
+            ContainingTypeHelper.HidesBaseMember(context.SemanticModel.Compilation, containingType, symbol.Name, getterName, fieldName, AttributeName, AttachedAttributeName),
             valueType,
-            valueType.IndexOf('?') < 0 ? valueType : symbol.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+            ReturnTypeHelper.GetTypeOfExpression(symbol.Type, valueType),
             symbol.Type.SpecialType != SpecialType.System_Object,
             defaultValueLiteral,
             defaultBindingMode,
@@ -395,7 +335,7 @@ public sealed class BindablePropertyGenerator : IIncrementalGenerator
             propertyChanging,
             coerce,
             validate,
-            new EquatableArray<string>(usings),
+            usings,
             fieldConflict);
 
         return new Result<PropertyModel>(propertyModel, new EquatableArray<DiagnosticInfo>(diagnostics));
@@ -404,9 +344,10 @@ public sealed class BindablePropertyGenerator : IIncrementalGenerator
     private static (PropertyChangedModel? Model, DiagnosticInfo? Error) ResolvePropertyChanged(SemanticModel semanticModel, int position, INamedTypeSymbol containingType, string methodName, ITypeSymbol propertyType, Location location)
     {
         var compilation = semanticModel.Compilation;
+        var identifier = CSharpIdentifier.Escape(methodName);
         var found = false;
         var candidates = new List<PropertyChangedModel>();
-        foreach (var method in EnumerateCallbackMethods(semanticModel, position, containingType, methodName))
+        foreach (var method in CallbackHelper.EnumerateMethods(semanticModel, position, containingType, methodName))
         {
             found = true;
 
@@ -422,7 +363,7 @@ public sealed class BindablePropertyGenerator : IIncrementalGenerator
                     (method.Parameters[1].Type.SpecialType == SpecialType.System_Object) &&
                     (method.Parameters[2].Type.SpecialType == SpecialType.System_Object))
                 {
-                    candidates.Add(new PropertyChangedModel(methodName, true, false, string.Empty, string.Empty));
+                    candidates.Add(new PropertyChangedModel(identifier, true, false, string.Empty, string.Empty));
                 }
 
                 continue;
@@ -430,18 +371,18 @@ public sealed class BindablePropertyGenerator : IIncrementalGenerator
 
             if (method.Parameters.Length == 0)
             {
-                candidates.Add(new PropertyChangedModel(methodName, false, false, string.Empty, string.Empty));
+                candidates.Add(new PropertyChangedModel(identifier, false, false, string.Empty, string.Empty));
             }
             else if ((method.Parameters.Length == 2) &&
                      compilation.HasIdentityConversion(method.Parameters[0].Type, propertyType) &&
                      compilation.HasIdentityConversion(method.Parameters[1].Type, propertyType))
             {
                 candidates.Add(new PropertyChangedModel(
-                    methodName,
+                    identifier,
                     false,
                     true,
-                    method.Parameters[0].Type.ToDisplayString(TypeDisplayFormat),
-                    method.Parameters[1].Type.ToDisplayString(TypeDisplayFormat)));
+                    method.Parameters[0].Type.ToDisplayString(SymbolDisplayFormats.FullyQualifiedNullable),
+                    method.Parameters[1].Type.ToDisplayString(SymbolDisplayFormats.FullyQualifiedNullable)));
             }
         }
 
@@ -453,256 +394,11 @@ public sealed class BindablePropertyGenerator : IIncrementalGenerator
         return found
             ? (null, new DiagnosticInfo(Diagnostics.InvalidCallbackMethod, location, AttributeLabel, methodName))
             : (null, new DiagnosticInfo(Diagnostics.CallbackMethodNotFound, location, AttributeLabel, methodName));
-    }
-
-    private static (CoerceModel? Model, DiagnosticInfo? Error) ResolveCoerce(SemanticModel semanticModel, int position, INamedTypeSymbol containingType, string methodName, ITypeSymbol propertyType, Location location)
-    {
-        var compilation = semanticModel.Compilation;
-        var found = false;
-        var candidates = new List<CoerceModel>();
-        foreach (var method in EnumerateCallbackMethods(semanticModel, position, containingType, methodName))
-        {
-            found = true;
-
-            if (method.IsGenericMethod)
-            {
-                continue;
-            }
-
-            if (method.IsStatic &&
-                (method.Parameters.Length == 2) &&
-                (method.ReturnType.SpecialType == SpecialType.System_Object) &&
-                method.Parameters[0].Type.HasFullyQualifiedMetadataName(BindableObjectTypeName) &&
-                (method.Parameters[1].Type.SpecialType == SpecialType.System_Object))
-            {
-                candidates.Add(new CoerceModel(methodName, true, true, string.Empty));
-                continue;
-            }
-
-            if ((method.Parameters.Length != 1) ||
-                !compilation.HasIdentityConversion(method.Parameters[0].Type, propertyType) ||
-                !compilation.HasIdentityConversion(method.ReturnType, propertyType))
-            {
-                continue;
-            }
-
-            candidates.Add(new CoerceModel(methodName, false, method.IsStatic, method.Parameters[0].Type.ToDisplayString(TypeDisplayFormat)));
-        }
-
-        if (candidates.Count == 1)
-        {
-            return (candidates[0], null);
-        }
-
-        return found
-            ? (null, new DiagnosticInfo(Diagnostics.InvalidCallbackMethod, location, AttributeLabel, methodName))
-            : (null, new DiagnosticInfo(Diagnostics.CallbackMethodNotFound, location, AttributeLabel, methodName));
-    }
-
-    private static (ValidateModel? Model, DiagnosticInfo? Error) ResolveValidate(SemanticModel semanticModel, int position, INamedTypeSymbol containingType, string methodName, ITypeSymbol propertyType, Location location)
-    {
-        var compilation = semanticModel.Compilation;
-        var found = false;
-        var candidates = new List<ValidateModel>();
-        foreach (var method in EnumerateCallbackMethods(semanticModel, position, containingType, methodName))
-        {
-            found = true;
-
-            if (method.IsGenericMethod || (method.ReturnType.SpecialType != SpecialType.System_Boolean))
-            {
-                continue;
-            }
-
-            if (method.IsStatic &&
-                (method.Parameters.Length == 2) &&
-                method.Parameters[0].Type.HasFullyQualifiedMetadataName(BindableObjectTypeName) &&
-                (method.Parameters[1].Type.SpecialType == SpecialType.System_Object))
-            {
-                candidates.Add(new ValidateModel(methodName, true, true, string.Empty));
-                continue;
-            }
-
-            if ((method.Parameters.Length != 1) ||
-                !compilation.HasIdentityConversion(method.Parameters[0].Type, propertyType))
-            {
-                continue;
-            }
-
-            candidates.Add(new ValidateModel(methodName, false, method.IsStatic, method.Parameters[0].Type.ToDisplayString(TypeDisplayFormat)));
-        }
-
-        if (candidates.Count == 1)
-        {
-            return (candidates[0], null);
-        }
-
-        return found
-            ? (null, new DiagnosticInfo(Diagnostics.InvalidCallbackMethod, location, AttributeLabel, methodName))
-            : (null, new DiagnosticInfo(Diagnostics.CallbackMethodNotFound, location, AttributeLabel, methodName));
-    }
-
-    private static IEnumerable<IMethodSymbol> EnumerateCallbackMethods(SemanticModel semanticModel, int position, INamedTypeSymbol containingType, string methodName) =>
-        semanticModel.LookupSymbols(position, containingType, methodName).OfType<IMethodSymbol>();
-
-    private static bool IsDefaultValueMember(Compilation compilation, INamedTypeSymbol containingType, string memberName, ITypeSymbol propertyType)
-    {
-        for (var type = containingType; type is not null; type = type.BaseType)
-        {
-            var declared = false;
-            foreach (var member in type.GetMembers(memberName))
-            {
-                if (!compilation.IsSymbolAccessibleWithin(member, containingType))
-                {
-                    continue;
-                }
-
-                declared = true;
-
-                var memberType = member switch
-                {
-                    IFieldSymbol { IsStatic: true } field => field.Type,
-                    IPropertySymbol { IsStatic: true, GetMethod: not null } property => property.Type,
-                    _ => null
-                };
-                if ((memberType is not null) && IsDefaultValueType(compilation, memberType, propertyType))
-                {
-                    return true;
-                }
-            }
-
-            if (declared)
-            {
-                return false;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool IsDefaultValueType(Compilation compilation, ITypeSymbol valueType, ITypeSymbol propertyType)
-    {
-        var conversion = compilation.ClassifyConversion(valueType, propertyType);
-        return conversion.IsImplicit && (conversion.IsIdentity || conversion.IsReference || conversion.IsBoxing || conversion.IsNullable);
-    }
-
-    private static bool HidesBaseMember(Compilation compilation, INamedTypeSymbol containingType, string fieldName, string sourceName)
-    {
-        for (var type = containingType.BaseType; type is not null; type = type.BaseType)
-        {
-            foreach (var member in type.GetMembers(fieldName))
-            {
-                if (compilation.IsSymbolAccessibleWithin(member, containingType))
-                {
-                    return true;
-                }
-            }
-
-            foreach (var member in type.GetMembers(sourceName))
-            {
-                if (member.HasAttribute(AttributeName) && compilation.IsSymbolAccessibleWithin(member, containingType))
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
     }
 
     // ------------------------------------------------------------
     // Generator
     // ------------------------------------------------------------
-
-    private static void ReportDiagnostics(SourceProductionContext context, ImmutableArray<Result<PropertyModel>> properties, ImmutableArray<SyntaxTree> trees) =>
-        context.ReportDiagnostics(
-            properties.SelectError()
-                .Concat(FindHintNameCollisions(properties).Select(static x => new DiagnosticInfo(Diagnostics.HintNameCollision, (Location?)null, AttributeLabel, x.Name, x.Other)))
-                .Distinct(),
-            trees);
-
-    private static void Execute(SourceProductionContext context, TypeModel type)
-    {
-        context.CancellationToken.ThrowIfCancellationRequested();
-
-        var builder = new SourceBuilder();
-        BuildSource(builder, type);
-
-        context.AddSource(MakeHintName(type.Namespace, type.ContainingTypes, type.ClassName), builder);
-    }
-
-    private static void BuildSource(SourceBuilder builder, TypeModel type)
-    {
-        var ns = type.Namespace;
-        var containingTypes = type.ContainingTypes;
-        var className = type.ClassName;
-
-        builder.AutoGenerated();
-        builder.EnableNullable();
-        builder.Disable("CS0612, CS0618");
-        builder.NewLine();
-
-        var usings = type.Properties.SelectMany(static x => x.Usings).Distinct().ToList();
-        if (usings.Count > 0)
-        {
-            foreach (var line in usings)
-            {
-                builder.AppendLine(line);
-            }
-
-            builder.NewLine();
-        }
-
-        // namespace
-        if (!String.IsNullOrEmpty(ns))
-        {
-            builder.Namespace(ns);
-            builder.NewLine();
-        }
-
-        // containing types
-        foreach (var containingType in containingTypes)
-        {
-            builder
-                .Indent()
-                .Append("partial ")
-                .Append(containingType.Keyword)
-                .Append(" ")
-                .Append(containingType.ClassName)
-                .NewLine();
-            builder.BeginScope();
-        }
-
-        // class
-        builder
-            .Indent()
-            .Append("partial class ")
-            .Append(className)
-            .NewLine();
-        builder.BeginScope();
-
-        var first = true;
-        foreach (var property in type.Properties)
-        {
-            if (first)
-            {
-                first = false;
-            }
-            else
-            {
-                builder.NewLine();
-            }
-
-            BuildProperty(builder, className, property);
-        }
-
-        builder.EndScope();
-
-        // end containing types
-        for (var i = 0; i < containingTypes.Count; i++)
-        {
-            builder.EndScope();
-        }
-    }
 
     private static void BuildProperty(SourceBuilder builder, string className, PropertyModel property)
     {
@@ -735,7 +431,7 @@ public sealed class BindablePropertyGenerator : IIncrementalGenerator
             .Append(".Create(")
             .NewLine();
         builder.Indent().Append("    nameof(").Append(CSharpIdentifier.Escape(property.PropertyName)).Append("),").NewLine();
-        builder.Indent().Append("    typeof(").Append(property.TypeofType).Append("),").NewLine();
+        builder.Indent().Append("    ").TypeOf(property.PropertyType, property.TypeOfExpression).Append(",").NewLine();
         builder.Indent().Append("    typeof(").Append(className).Append(")");
 
         foreach (var argument in MakeOptionArguments(className, property))
@@ -764,6 +460,14 @@ public sealed class BindablePropertyGenerator : IIncrementalGenerator
         builder.EndScope();
     }
 
+    private static void BuildHelper(SourceBuilder builder, TypeModel<PropertyModel> type)
+    {
+        if (Array.Exists<PropertyModel>(type.Properties, static x => ReturnTypeHelper.IsHelperRequired(x.TypeOfExpression)))
+        {
+            ReturnTypeHelper.BuildHelper(builder);
+        }
+    }
+
     private static List<string> MakeOptionArguments(string className, PropertyModel property)
     {
         var arguments = new List<string>();
@@ -780,7 +484,7 @@ public sealed class BindablePropertyGenerator : IIncrementalGenerator
 
         if (property.Validate is not null)
         {
-            arguments.Add($"validateValue: {MakeValidateCallback(className, property.Validate)}");
+            arguments.Add($"validateValue: {CallbackHelper.MakeValidateCallback(className, property.Validate)}");
         }
 
         if (property.PropertyChanged is not null)
@@ -795,7 +499,7 @@ public sealed class BindablePropertyGenerator : IIncrementalGenerator
 
         if (property.Coerce is not null)
         {
-            arguments.Add($"coerceValue: {MakeCoerceCallback(className, property.Coerce)}");
+            arguments.Add($"coerceValue: {CallbackHelper.MakeCoerceCallback(className, property.Coerce)}");
         }
 
         return arguments;
@@ -811,135 +515,5 @@ public sealed class BindablePropertyGenerator : IIncrementalGenerator
         return changed.HasParameters
             ? $"static (__bindable, __oldValue, __newValue) => (({className})__bindable).{changed.MethodName}(({changed.OldParameterType})__oldValue, ({changed.NewParameterType})__newValue)"
             : $"static (__bindable, __oldValue, __newValue) => (({className})__bindable).{changed.MethodName}()";
-    }
-
-    private static string MakeCoerceCallback(string className, CoerceModel coerce)
-    {
-        if (coerce.IsMethodGroup)
-        {
-            return coerce.MethodName;
-        }
-
-        return coerce.IsStatic
-            ? $"static (__bindable, __value) => {coerce.MethodName}(({coerce.ParameterType})__value)"
-            : $"static (__bindable, __value) => (({className})__bindable).{coerce.MethodName}(({coerce.ParameterType})__value)";
-    }
-
-    private static string MakeValidateCallback(string className, ValidateModel validate)
-    {
-        if (validate.IsMethodGroup)
-        {
-            return validate.MethodName;
-        }
-
-        return validate.IsStatic
-            ? $"static (__bindable, __value) => {validate.MethodName}(({validate.ParameterType})__value)"
-            : $"static (__bindable, __value) => (({className})__bindable).{validate.MethodName}(({validate.ParameterType})__value)";
-    }
-
-    // ------------------------------------------------------------
-    // Helper
-    // ------------------------------------------------------------
-
-    private static bool IsExtendable(SyntaxNode syntax, INamedTypeSymbol containingType)
-    {
-        for (var typeSyntax = syntax.Parent as TypeDeclarationSyntax; typeSyntax is not null; typeSyntax = typeSyntax.Parent as TypeDeclarationSyntax)
-        {
-            if (!typeSyntax.Modifiers.Any(static x => x.IsKind(SyntaxKind.PartialKeyword)))
-            {
-                return false;
-            }
-        }
-
-        for (var type = containingType; type is not null; type = type.ContainingType)
-        {
-            if (type.IsFileLocal)
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    private static bool IsDefaultValueExpression(SemanticModel semanticModel, int position, string text, ITypeSymbol valueType, out bool castRequired)
-    {
-        castRequired = false;
-        var expression = SyntaxFactory.ParseExpression(text);
-        if (expression.ContainsDiagnostics)
-        {
-            return false;
-        }
-
-        var conversion = semanticModel.ClassifyConversion(position, expression, valueType);
-        if (!conversion.Exists || !conversion.IsImplicit)
-        {
-            return false;
-        }
-
-        castRequired = !(conversion.IsIdentity || conversion.IsReference || conversion.IsBoxing || conversion.IsNullable || conversion.IsNullLiteral || conversion.IsDefaultLiteral);
-        return true;
-    }
-
-    private static string[] CollectUsings(SemanticModel semanticModel, SyntaxNode syntax)
-    {
-        var usings = new List<string>();
-        foreach (var node in syntax.AncestorsAndSelf())
-        {
-            var directives = node switch
-            {
-                CompilationUnitSyntax unit => unit.Usings,
-                BaseNamespaceDeclarationSyntax ns => ns.Usings,
-                _ => default
-            };
-            foreach (var directive in directives)
-            {
-                if (!directive.GlobalKeyword.IsKind(SyntaxKind.None))
-                {
-                    continue;
-                }
-
-                var line = directive switch
-                {
-                    { Alias: not null } => semanticModel.GetDeclaredSymbol(directive) is { } alias
-                        ? $"using {directive.Alias.Name.Identifier.Text} = {alias.Target.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)};"
-                        : null,
-                    _ => semanticModel.GetSymbolInfo(directive.NamespaceOrType).Symbol is { } target
-                        ? $"using {(directive.StaticKeyword.IsKind(SyntaxKind.None) ? string.Empty : "static ")}{target.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)};"
-                        : null
-                };
-                if ((line is not null) && !usings.Contains(line))
-                {
-                    usings.Add(line);
-                }
-            }
-        }
-
-        return [.. usings];
-    }
-
-    private static bool HasFieldConflict(INamedTypeSymbol containingType, string fieldName, IEnumerable<ISymbol> others, SyntaxNode syntax)
-    {
-        if (!containingType.GetMembers(fieldName).IsEmpty)
-        {
-            return true;
-        }
-
-        foreach (var other in others)
-        {
-            var location = other.Locations.FirstOrDefault(static x => x.IsInSource);
-            if (location?.SourceTree is null)
-            {
-                continue;
-            }
-
-            var order = String.CompareOrdinal(location.SourceTree.FilePath, syntax.SyntaxTree.FilePath);
-            if ((order < 0) || ((order == 0) && (location.SourceSpan.Start < syntax.SpanStart)))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

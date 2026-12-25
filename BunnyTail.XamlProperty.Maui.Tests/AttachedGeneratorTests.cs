@@ -105,6 +105,186 @@ public sealed class AttachedGeneratorTests
     }
 
     // ------------------------------------------------------------
+    // Metadata
+    // ------------------------------------------------------------
+
+    [Fact]
+    public void PropertyChangingCallbackIsApplied()
+    {
+        // Arrange
+        const string source =
+            """
+            using BunnyTail.XamlProperty;
+            using Microsoft.Maui.Controls;
+
+            namespace Test;
+
+            public static partial class Focus
+            {
+                [AttachedProperty(PropertyChanging = nameof(OnLevelChanging))]
+                public static partial double GetLevel(BindableObject obj);
+
+                private static void OnLevelChanging(BindableObject bindable, object oldValue, object newValue)
+                {
+                }
+            }
+            """;
+
+        // Act
+        var generated = GeneratorTestHelper.GetGeneratedSource(source);
+
+        // Assert
+        Assert.Contains("propertyChanging: OnLevelChanging);", generated, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void CoerceCallbackIsApplied()
+    {
+        // Arrange
+        const string source =
+            """
+            using BunnyTail.XamlProperty;
+            using Microsoft.Maui.Controls;
+
+            namespace Test;
+
+            public static partial class Focus
+            {
+                [AttachedProperty(Coerce = nameof(CoerceLevel))]
+                public static partial double GetLevel(BindableObject obj);
+
+                private static double CoerceLevel(double value) => value;
+            }
+            """;
+
+        // Act
+        var generated = GeneratorTestHelper.GetGeneratedSource(source);
+
+        // Assert
+        Assert.Contains("coerceValue: static (__bindable, __value) => CoerceLevel((double)__value));", generated, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FrameworkCoerceCallbackIsMethodGroup()
+    {
+        // Arrange
+        const string source =
+            """
+            using BunnyTail.XamlProperty;
+            using Microsoft.Maui.Controls;
+
+            namespace Test;
+
+            public static partial class Focus
+            {
+                [AttachedProperty(Coerce = nameof(CoerceLevel))]
+                public static partial double GetLevel(BindableObject obj);
+
+                private static object CoerceLevel(BindableObject bindable, object value) => value;
+            }
+            """;
+
+        // Act
+        var generated = GeneratorTestHelper.GetGeneratedSource(source);
+
+        // Assert
+        Assert.Contains("coerceValue: CoerceLevel);", generated, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ValidateCallbackIsApplied()
+    {
+        // Arrange
+        const string source =
+            """
+            using BunnyTail.XamlProperty;
+            using Microsoft.Maui.Controls;
+
+            namespace Test;
+
+            public static partial class Focus
+            {
+                [AttachedProperty(Validate = nameof(ValidateLevel))]
+                public static partial double GetLevel(BindableObject obj);
+
+                private static bool ValidateLevel(double value) => true;
+            }
+            """;
+
+        // Act
+        var generated = GeneratorTestHelper.GetGeneratedSource(source);
+
+        // Assert
+        Assert.Contains("validateValue: static (__bindable, __value) => ValidateLevel((double)__value));", generated, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FrameworkValidateCallbackIsMethodGroup()
+    {
+        // Arrange
+        const string source =
+            """
+            using BunnyTail.XamlProperty;
+            using Microsoft.Maui.Controls;
+
+            namespace Test;
+
+            public static partial class Focus
+            {
+                [AttachedProperty(Validate = nameof(ValidateLevel))]
+                public static partial double GetLevel(BindableObject obj);
+
+                private static bool ValidateLevel(BindableObject bindable, object value) => true;
+            }
+            """;
+
+        // Act
+        var generated = GeneratorTestHelper.GetGeneratedSource(source);
+
+        // Assert
+        Assert.Contains("validateValue: ValidateLevel);", generated, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AllOptionsCompileWithoutWarning()
+    {
+        // Arrange
+        const string source =
+            """
+            using BunnyTail.XamlProperty;
+            using Microsoft.Maui.Controls;
+
+            namespace Test;
+
+            public static partial class Focus
+            {
+                [AttachedProperty(DefaultValue = 0d, DefaultBindingMode = BindingMode.TwoWay, PropertyChanged = nameof(OnLevelChanged), PropertyChanging = nameof(OnLevelChanging), Coerce = nameof(CoerceLevel), Validate = nameof(ValidateLevel))]
+                public static partial double GetLevel(BindableObject obj);
+
+                public static partial void SetLevel(BindableObject obj, double value);
+
+                private static void OnLevelChanged(BindableObject bindable, object oldValue, object newValue)
+                {
+                }
+
+                private static void OnLevelChanging(BindableObject bindable, object oldValue, object newValue)
+                {
+                }
+
+                private static double CoerceLevel(double value) => value;
+
+                private static bool ValidateLevel(double value) => true;
+            }
+            """;
+
+        // Act
+        var problems = GeneratorTestHelper.GetProblemIds(source);
+
+        // Assert
+        Assert.Empty(problems);
+    }
+
+    // ------------------------------------------------------------
     // Diagnostics
     // ------------------------------------------------------------
 

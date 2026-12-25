@@ -143,6 +143,189 @@ public sealed class AttachedGeneratorTests
         Assert.Contains("OnSuppressChanged", generated, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void CoerceCallbackIsApplied()
+    {
+        // Arrange
+        const string source =
+            """
+            using BunnyTail.XamlProperty;
+            using System.Windows;
+
+            namespace Test;
+
+            public static partial class Focus
+            {
+                [AttachedProperty(Coerce = nameof(CoerceLevel))]
+                public static partial double GetLevel(DependencyObject obj);
+
+                private static double CoerceLevel(double value) => value;
+            }
+            """;
+
+        // Act
+        var generated = GeneratorTestHelper.GetGeneratedSource(source);
+
+        // Assert
+        Assert.Contains("new global::System.Windows.PropertyMetadata(", generated, StringComparison.Ordinal);
+        Assert.Contains("            default(double),", generated, StringComparison.Ordinal);
+        Assert.Contains("            null,", generated, StringComparison.Ordinal);
+        Assert.Contains("static (__d, __baseValue) => CoerceLevel((double)__baseValue)));", generated, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FrameworkCoerceCallbackIsMethodGroup()
+    {
+        // Arrange
+        const string source =
+            """
+            using BunnyTail.XamlProperty;
+            using System.Windows;
+
+            namespace Test;
+
+            public static partial class Focus
+            {
+                [AttachedProperty(Coerce = nameof(CoerceLevel))]
+                public static partial double GetLevel(DependencyObject obj);
+
+                private static object CoerceLevel(DependencyObject d, object baseValue) => baseValue;
+            }
+            """;
+
+        // Act
+        var generated = GeneratorTestHelper.GetGeneratedSource(source);
+
+        // Assert
+        Assert.Contains("            CoerceLevel));", generated, StringComparison.Ordinal);
+        Assert.DoesNotContain("static (__d, __baseValue)", generated, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PropertyChangedAndCoerceCallbacksAreApplied()
+    {
+        // Arrange
+        const string source =
+            """
+            using BunnyTail.XamlProperty;
+            using System.Windows;
+
+            namespace Test;
+
+            public static partial class Focus
+            {
+                [AttachedProperty(PropertyChanged = nameof(OnLevelChanged), Coerce = nameof(CoerceLevel))]
+                public static partial double GetLevel(DependencyObject obj);
+
+                private static void OnLevelChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+                {
+                }
+
+                private static double CoerceLevel(double value) => value;
+            }
+            """;
+
+        // Act
+        var generated = GeneratorTestHelper.GetGeneratedSource(source);
+
+        // Assert
+        Assert.Contains("            default(double),", generated, StringComparison.Ordinal);
+        Assert.Contains("            OnLevelChanged,", generated, StringComparison.Ordinal);
+        Assert.Contains("static (__d, __baseValue) => CoerceLevel((double)__baseValue)));", generated, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ValidateCallbackIsApplied()
+    {
+        // Arrange
+        const string source =
+            """
+            using BunnyTail.XamlProperty;
+            using System.Windows;
+
+            namespace Test;
+
+            public static partial class Focus
+            {
+                [AttachedProperty(Validate = nameof(ValidateLevel))]
+                public static partial double GetLevel(DependencyObject obj);
+
+                private static bool ValidateLevel(double value) => true;
+            }
+            """;
+
+        // Act
+        var generated = GeneratorTestHelper.GetGeneratedSource(source);
+
+        // Assert
+        Assert.Contains("        null,", generated, StringComparison.Ordinal);
+        Assert.Contains("static __value => ValidateLevel((double)__value));", generated, StringComparison.Ordinal);
+        Assert.DoesNotContain("PropertyMetadata(", generated, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FrameworkValidateCallbackIsMethodGroup()
+    {
+        // Arrange
+        const string source =
+            """
+            using BunnyTail.XamlProperty;
+            using System.Windows;
+
+            namespace Test;
+
+            public static partial class Focus
+            {
+                [AttachedProperty(Validate = nameof(ValidateLevel))]
+                public static partial double GetLevel(DependencyObject obj);
+
+                private static bool ValidateLevel(object value) => true;
+            }
+            """;
+
+        // Act
+        var generated = GeneratorTestHelper.GetGeneratedSource(source);
+
+        // Assert
+        Assert.Contains("        ValidateLevel);", generated, StringComparison.Ordinal);
+        Assert.DoesNotContain("static __value =>", generated, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AllOptionsCompileWithoutWarning()
+    {
+        // Arrange
+        const string source =
+            """
+            using BunnyTail.XamlProperty;
+            using System.Windows;
+
+            namespace Test;
+
+            public static partial class Focus
+            {
+                [AttachedProperty(DefaultValue = 0d, Options = FrameworkPropertyMetadataOptions.AffectsMeasure, PropertyChanged = nameof(OnLevelChanged), Coerce = nameof(CoerceLevel), Validate = nameof(ValidateLevel))]
+                public static partial double GetLevel(DependencyObject obj);
+
+                public static partial void SetLevel(DependencyObject obj, double value);
+
+                private static void OnLevelChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+                {
+                }
+
+                private static double CoerceLevel(double value) => value;
+
+                private static bool ValidateLevel(double value) => true;
+            }
+            """;
+
+        // Act
+        var problems = GeneratorTestHelper.GetProblemIds(source);
+
+        // Assert
+        Assert.Empty(problems);
+    }
+
     // ------------------------------------------------------------
     // Diagnostics
     // ------------------------------------------------------------

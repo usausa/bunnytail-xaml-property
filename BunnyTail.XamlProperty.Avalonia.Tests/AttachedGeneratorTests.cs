@@ -105,6 +105,122 @@ public sealed class AttachedGeneratorTests
     }
 
     // ------------------------------------------------------------
+    // Metadata
+    // ------------------------------------------------------------
+
+    [Fact]
+    public void CoerceCallbackIsApplied()
+    {
+        // Arrange
+        const string source =
+            """
+            using BunnyTail.XamlProperty;
+            using Avalonia;
+
+            namespace Test;
+
+            public static partial class Focus
+            {
+                [AttachedProperty(Coerce = nameof(CoerceLevel))]
+                public static partial double GetLevel(AvaloniaObject obj);
+
+                private static double CoerceLevel(double value) => value;
+            }
+            """;
+
+        // Act
+        var generated = GeneratorTestHelper.GetGeneratedSource(source);
+
+        // Assert
+        Assert.Contains("coerce: static (__o, __value) => CoerceLevel(__value!)!);", generated, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FrameworkCoerceCallbackIsMethodGroup()
+    {
+        // Arrange
+        const string source =
+            """
+            using BunnyTail.XamlProperty;
+            using Avalonia;
+
+            namespace Test;
+
+            public static partial class Focus
+            {
+                [AttachedProperty(Coerce = nameof(CoerceLevel))]
+                public static partial double GetLevel(AvaloniaObject obj);
+
+                private static double CoerceLevel(AvaloniaObject o, double value) => value;
+            }
+            """;
+
+        // Act
+        var generated = GeneratorTestHelper.GetGeneratedSource(source);
+
+        // Assert
+        Assert.Contains("coerce: CoerceLevel);", generated, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ValidateCallbackIsApplied()
+    {
+        // Arrange
+        const string source =
+            """
+            using BunnyTail.XamlProperty;
+            using Avalonia;
+
+            namespace Test;
+
+            public static partial class Focus
+            {
+                [AttachedProperty(Validate = nameof(ValidateLevel))]
+                public static partial double GetLevel(AvaloniaObject obj);
+
+                private static bool ValidateLevel(double value) => true;
+            }
+            """;
+
+        // Act
+        var generated = GeneratorTestHelper.GetGeneratedSource(source);
+
+        // Assert
+        Assert.Contains("validate: static __value => ValidateLevel(__value!));", generated, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AllOptionsCompileWithoutWarning()
+    {
+        // Arrange
+        const string source =
+            """
+            using BunnyTail.XamlProperty;
+            using Avalonia;
+
+            namespace Test;
+
+            public static partial class Focus
+            {
+                [AttachedProperty(DefaultValue = 0d, DefaultBindingMode = global::Avalonia.Data.BindingMode.TwoWay, Inherits = true, Coerce = nameof(CoerceLevel), Validate = nameof(ValidateLevel))]
+                public static partial double GetLevel(AvaloniaObject obj);
+
+                public static partial void SetLevel(AvaloniaObject obj, double value);
+
+                private static double CoerceLevel(double value) => value;
+
+                private static bool ValidateLevel(double value) => true;
+            }
+            """;
+
+        // Act
+        var problems = GeneratorTestHelper.GetProblemIds(source);
+
+        // Assert
+        Assert.Empty(problems);
+    }
+
+    // ------------------------------------------------------------
     // Diagnostics
     // ------------------------------------------------------------
 

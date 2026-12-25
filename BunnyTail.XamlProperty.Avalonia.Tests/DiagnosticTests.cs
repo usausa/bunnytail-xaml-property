@@ -380,6 +380,123 @@ public sealed class DiagnosticTests
         Assert.Contains(diagnostics, static x => x.Id == "BTXP0205");
     }
 
+    [Fact]
+    public void Btxp0204AttachedCallbackNotFoundEmitsDiagnostic()
+    {
+        // Arrange
+        const string source =
+            """
+            using BunnyTail.XamlProperty;
+            using Avalonia;
+
+            namespace Test;
+
+            public static partial class Attached
+            {
+                [AttachedProperty(Coerce = "CoerceLevel", Validate = "ValidateLevel")]
+                public static partial double GetLevel(AvaloniaObject obj);
+            }
+            """;
+
+        // Act
+        var diagnostics = GeneratorTestHelper.GetDiagnostics(source);
+
+        // Assert
+        Assert.Equal(["BTXP0204", "BTXP0204"], diagnostics.Select(static x => x.Id));
+    }
+
+    [Fact]
+    public void Btxp0205AttachedInstanceCallbackEmitsDiagnostic()
+    {
+        // Arrange
+        const string source =
+            """
+            using BunnyTail.XamlProperty;
+            using Avalonia;
+
+            namespace Test;
+
+            public partial class Host
+            {
+                [AttachedProperty(Coerce = nameof(CoerceLevel), Validate = nameof(ValidateLevel))]
+                public static partial double GetLevel(AvaloniaObject obj);
+
+                private double CoerceLevel(double value) => value;
+
+                private bool ValidateLevel(double value) => true;
+            }
+            """;
+
+        // Act
+        var diagnostics = GeneratorTestHelper.GetDiagnostics(source);
+
+        // Assert
+        Assert.Equal(["BTXP0205", "BTXP0205"], diagnostics.Select(static x => x.Id));
+    }
+
+    [Fact]
+    public void Btxp0205AttachedInvalidCallbackSignatureEmitsDiagnostic()
+    {
+        // Arrange
+        const string source =
+            """
+            using BunnyTail.XamlProperty;
+            using Avalonia;
+
+            namespace Test;
+
+            public static partial class Attached
+            {
+                [AttachedProperty(Coerce = nameof(CoerceLevel), Validate = nameof(ValidateLevel))]
+                public static partial double GetLevel(AvaloniaObject obj);
+
+                [AttachedProperty(Coerce = nameof(CoerceCount))]
+                public static partial double GetCount(AvaloniaObject obj);
+
+                private static int CoerceLevel(int value) => value;
+
+                private static bool ValidateLevel(int value) => true;
+
+                private static double CoerceCount<T>(AvaloniaObject o, double value) => value;
+            }
+            """;
+
+        // Act
+        var diagnostics = GeneratorTestHelper.GetDiagnostics(source);
+
+        // Assert
+        Assert.Equal(["BTXP0205", "BTXP0205", "BTXP0205"], diagnostics.Select(static x => x.Id));
+    }
+
+    [Fact]
+    public void Btxp0205AttachedAmbiguousCallbackEmitsDiagnostic()
+    {
+        // Arrange
+        const string source =
+            """
+            using BunnyTail.XamlProperty;
+            using Avalonia;
+
+            namespace Test;
+
+            public static partial class Attached
+            {
+                [AttachedProperty(Coerce = nameof(CoerceLevel))]
+                public static partial double GetLevel(AvaloniaObject obj);
+
+                private static double CoerceLevel(AvaloniaObject o, double value) => value;
+
+                private static double CoerceLevel(double value) => value;
+            }
+            """;
+
+        // Act
+        var diagnostics = GeneratorTestHelper.GetDiagnostics(source);
+
+        // Assert
+        Assert.Equal(["BTXP0205"], diagnostics.Select(static x => x.Id));
+    }
+
     // ------------------------------------------------------------
     // Valid
     // ------------------------------------------------------------

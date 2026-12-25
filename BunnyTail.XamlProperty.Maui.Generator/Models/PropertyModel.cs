@@ -1,5 +1,7 @@
 namespace BunnyTail.XamlProperty.Generator.Models;
 
+using BunnyTail.XamlProperty.Shared.Models;
+
 using Microsoft.CodeAnalysis;
 
 using SourceGenerateHelper;
@@ -15,7 +17,7 @@ internal sealed record PropertyModel(
     string PropertyName,
     bool IsNewField,
     string PropertyType,
-    string TypeofType,
+    string? TypeOfExpression,
     bool RequireCast,
     // Metadata
     string? DefaultValue,
@@ -26,5 +28,5 @@ internal sealed record PropertyModel(
     CoerceModel? Coerce,
     ValidateModel? Validate,
     // Generation
-    EquatableArray<string> Usings,
-    bool IsFallback);
+    EquatableArray<UsingInfo> Usings,
+    bool IsFallback) : IPropertyModel;

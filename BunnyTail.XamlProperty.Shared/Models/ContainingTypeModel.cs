@@ -1,4 +1,4 @@
-namespace BunnyTail.XamlProperty.Generator.Models;
+namespace BunnyTail.XamlProperty.Shared.Models;
 
 internal sealed record ContainingTypeModel(
     string ClassName,

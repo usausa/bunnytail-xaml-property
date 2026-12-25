@@ -29,9 +29,26 @@ internal static class GeneratorTestHelper
 
     public static string GetGeneratedSource(string source) => Runner.Run(source).AllGeneratedText;
 
+    public static string GetGeneratedSource(string source, string generatedSource) =>
+        Runner.WithGeneratedSource(generatedSource).Run(source).AllGeneratedText;
+
+    public static IReadOnlyList<string> GetGeneratedFileNames(string source) => [.. Runner.Run(source).GeneratedSources.Keys];
+
     public static IReadOnlyList<string> GetProblemIds(string source) =>
         [.. Runner.VerifyCompiles(false).GetProblems(source).Select(static x => x.Id)];
 
+    public static IReadOnlyList<string> GetProblemIds(string source, string generatedSource) =>
+        [.. Runner.WithGeneratedSource(generatedSource).VerifyCompiles(false).GetProblems(source).Select(static x => x.Id)];
+
+    public static IReadOnlyList<string> GetProblemIdsWithoutImplementationOutput(string source)
+    {
+        var compilation = Runner.VerifyCompiles(false).WithDisabledOutputs(IncrementalGeneratorOutputKind.Implementation).Run(source).OutputCompilation;
+        return [.. compilation.GetDiagnostics().Where(static x => (x.Severity >= DiagnosticSeverity.Warning) && x.Location.IsInSource).Select(static x => x.Id)];
+    }
+
     public static IncrementalRunResult RunIncremental(string source, string addedSource) =>
         Runner.WithTracking().RunIncremental(source, addedSource);
+
+    public static IncrementalRunResult RunIncrementalEdit(string source, string editedSource) =>
+        Runner.WithTracking().RunIncrementalEdit(source, editedSource);
 }
