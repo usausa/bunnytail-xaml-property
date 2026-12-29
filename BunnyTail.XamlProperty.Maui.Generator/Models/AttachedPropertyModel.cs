@@ -23,7 +23,6 @@ internal sealed record AttachedPropertyModel(
     // Property
     string PropertyName,
     bool IsNewField,
-    string TargetType,
     string ValueType,
     string? TypeOfExpression,
     bool RequireCast,
