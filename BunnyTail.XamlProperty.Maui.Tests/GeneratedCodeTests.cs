@@ -3039,6 +3039,66 @@ public sealed class GeneratedCodeTests
     // ------------------------------------------------------------
 
     [Fact]
+    public void GeneratedCodeCompilesWithCSharp13()
+    {
+        // Arrange
+        const string source =
+            """
+            using BunnyTail.XamlProperty;
+            using Microsoft.Maui.Controls;
+
+            namespace Test;
+
+            public partial class TestElement : BindableObject
+            {
+                [BindableProperty(DefaultValue = 0d, DefaultBindingMode = BindingMode.TwoWay, PropertyChanged = nameof(OnScaleChanged), PropertyChanging = nameof(OnScaleChanging), Coerce = nameof(CoerceScale), Validate = nameof(ValidateScale))]
+                public partial double Scale { get; set; }
+
+                [BindableProperty]
+                public partial string? Text { get; set; }
+
+                private void OnScaleChanged(double oldValue, double newValue)
+                {
+                }
+
+                private void OnScaleChanging(double oldValue, double newValue)
+                {
+                }
+
+                private double CoerceScale(double value) => value;
+
+                private static bool ValidateScale(double value) => true;
+            }
+
+            public static partial class Attached
+            {
+                [AttachedProperty(DefaultValue = 0d, DefaultBindingMode = BindingMode.TwoWay, PropertyChanged = nameof(OnLevelChanged), PropertyChanging = nameof(OnLevelChanging), Coerce = nameof(CoerceLevel), Validate = nameof(ValidateLevel))]
+                public static partial double GetLevel(BindableObject element);
+
+                public static partial void SetLevel(BindableObject element, double value);
+
+                private static void OnLevelChanged(BindableObject bindable, object oldValue, object newValue)
+                {
+                }
+
+                private static void OnLevelChanging(BindableObject bindable, object oldValue, object newValue)
+                {
+                }
+
+                private static double CoerceLevel(double value) => value;
+
+                private static bool ValidateLevel(double value) => true;
+            }
+            """;
+
+        // Act
+        var problems = GeneratorTestHelper.GetProblemIdsWithCSharp13(source);
+
+        // Assert
+        Assert.Empty(problems);
+    }
+
+    [Fact]
     public void UserCodeCompilesWithoutImplementationOutput()
     {
         // Arrange

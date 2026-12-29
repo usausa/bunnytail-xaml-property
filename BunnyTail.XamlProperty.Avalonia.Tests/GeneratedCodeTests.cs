@@ -2957,6 +2957,51 @@ public sealed class GeneratedCodeTests
     // ------------------------------------------------------------
 
     [Fact]
+    public void GeneratedCodeCompilesWithCSharp13()
+    {
+        // Arrange
+        const string source =
+            """
+            using BunnyTail.XamlProperty;
+            using Avalonia;
+            using Avalonia.Data;
+
+            namespace Test;
+
+            public partial class TestElement : AvaloniaObject
+            {
+                [StyledProperty(DefaultValue = 0d, Inherits = true, DefaultBindingMode = BindingMode.TwoWay, EnableDataValidation = true, Coerce = nameof(CoerceScale), Validate = nameof(ValidateScale))]
+                public partial double Scale { get; set; }
+
+                [StyledProperty]
+                public partial string? Text { get; set; }
+
+                private double CoerceScale(double value) => value;
+
+                private static bool ValidateScale(double value) => true;
+            }
+
+            public static partial class Attached
+            {
+                [AttachedProperty(DefaultValue = 0d, Inherits = true, DefaultBindingMode = BindingMode.TwoWay, Coerce = nameof(CoerceLevel), Validate = nameof(ValidateLevel))]
+                public static partial double GetLevel(AvaloniaObject element);
+
+                public static partial void SetLevel(AvaloniaObject element, double value);
+
+                private static double CoerceLevel(double value) => value;
+
+                private static bool ValidateLevel(double value) => true;
+            }
+            """;
+
+        // Act
+        var problems = GeneratorTestHelper.GetProblemIdsWithCSharp13(source);
+
+        // Assert
+        Assert.Empty(problems);
+    }
+
+    [Fact]
     public void UserCodeCompilesWithoutImplementationOutput()
     {
         // Arrange

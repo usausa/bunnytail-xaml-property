@@ -2854,6 +2854,50 @@ public sealed class GeneratedCodeTests
     // ------------------------------------------------------------
 
     [Fact]
+    public void GeneratedCodeCompilesWithCSharp13()
+    {
+        // Arrange
+        const string source =
+            """
+            using BunnyTail.XamlProperty;
+            using Microsoft.UI.Xaml;
+
+            namespace Test;
+
+            public partial class TestElement : DependencyObject
+            {
+                [DependencyProperty(DefaultValue = 0d, PropertyChanged = nameof(OnScaleChanged))]
+                public partial double Scale { get; set; }
+
+                [DependencyProperty]
+                public partial string? Text { get; set; }
+
+                private void OnScaleChanged(double oldValue, double newValue)
+                {
+                }
+            }
+
+            public static partial class Attached
+            {
+                [AttachedProperty(DefaultValue = 0d, PropertyChanged = nameof(OnLevelChanged))]
+                public static partial double GetLevel(DependencyObject element);
+
+                public static partial void SetLevel(DependencyObject element, double value);
+
+                private static void OnLevelChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+                {
+                }
+            }
+            """;
+
+        // Act
+        var problems = GeneratorTestHelper.GetProblemIdsWithCSharp13(source);
+
+        // Assert
+        Assert.Empty(problems);
+    }
+
+    [Fact]
     public void UserCodeCompilesWithoutImplementationOutput()
     {
         // Arrange

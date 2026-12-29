@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using BunnyTail.XamlProperty.Generator;
 
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 using SourceGenerateHelper.Testing;
 
@@ -39,6 +40,9 @@ internal static class GeneratorTestHelper
 
     public static IReadOnlyList<string> GetProblemIds(string source, string generatedSource) =>
         [.. Runner.WithGeneratedSource(generatedSource).VerifyCompiles(false).GetProblems(source).Select(static x => x.Id)];
+
+    public static IReadOnlyList<string> GetProblemIdsWithCSharp13(string source) =>
+        [.. Runner.WithLanguageVersion(LanguageVersion.CSharp13).VerifyCompiles(false).GetProblems(source).Select(static x => x.Id)];
 
     public static IReadOnlyList<string> GetProblemIdsWithoutImplementationOutput(string source)
     {
